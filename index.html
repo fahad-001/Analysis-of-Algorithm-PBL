@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campus Network Designer</title>
+<style>
+body{margin:0 auto;max-width:980px;padding:20px;font:16px/1.5 Verdana,sans-serif;background:#eef3f1;color:#14302b}
+h1{font:700 2rem Georgia,serif;margin:0 0 4px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px}
+textarea{width:100%;box-sizing:border-box;height:210px;font:15px/1.6 monospace;padding:10px}
+button{padding:8px 14px;margin:4px 4px 4px 0;border:1px solid #14302b;background:#fff;color:#14302b;cursor:pointer}
+button.go{background:#14302b;color:#fff}
+svg{width:100%;background:#fff;border:1px solid #14302b}
+table{width:100%;border-collapse:collapse;margin-top:12px}
+td,th{border-bottom:1px solid #b5c7c1;padding:5px;text-align:left}
+#msg{font-weight:700}
+</style>
+<h1>Campus Network Designer</h1>
+<p>Connect every building at the lowest total cable cost using Kruskal’s algorithm.</p>
+<main>
+<section>
+<label for="in">Possible cable links, one per line: Building Building Cost</label>
+<textarea id="in"></textarea>
+<div>Examples: <button data-s="0">Main campus</button><button data-s="1">Equal costs</button><button data-s="2">Isolated block</button></div>
+<button class="go" id="run">Find cheapest network</button><button id="step">Show next step</button>
+<p id="msg" role="status"></p>
+</section>
+<section><svg id="map" viewBox="0 0 400 400" role="img" aria-label="Campus network map"></svg></section>
+</main>
+<table><thead><tr><th>Step</th><th>Link</th><th>Cost</th><th>Decision</th></tr></thead><tbody id="log"></tbody></table>
+<script id="algo">
+// Kruskal's algorithm with Union-Find (path compression + union by rank)
+function kruskal(edges) {
+  const parent = new Map(), rank = new Map();
+  for (const {u, v} of edges)
+    for (const x of [u, v]) { parent.set(x, x); rank.set(x, 0); }
+
+  function find(x) {
+    if (parent.get(x) !== x) parent.set(x, find(parent.get(x)));
+    return parent.get(x);
+  }
+
+  const steps = [], mst = [];
+  let total = 0;
+  for (const e of [...edges].sort((a, b) => a.w - b.w)) {
+    let a = find(e.u), b = find(e.v);
+    const accepted = a !== b;          // same root means a cycle
+    if (accepted) {
+      if (rank.get(a) < rank.get(b)) [a, b] = [b, a];
+      parent.set(b, a);
+      if (rank.get(a) === rank.get(b)) rank.set(a, rank.get(a) + 1);
+      mst.push(e); total += e.w;
+    }
+    steps.push({...e, accepted});
+  }
+  const nodes = [...parent.keys()];
+  return {nodes, steps, mst, total,
+          connected: nodes.length > 0 && mst.length === nodes.length - 1};
+}
+
+// One connection per line: Building Building Cost
+function parseEdges(text) {
+  const edges = text.split('\n').map((l, i) => [l.trim().split(/[\s,]+/), i + 1])
+    .filter(([p]) => p[0] !== '')
+    .map(([p, n]) => {
+      const w = Number(p[2]);
+      if (p.length !== 3 || !(w >= 0 && w < Infinity) || p[0] === p[1])
+        throw new Error(`Line ${n}: enter two different buildings and a cost of 0 or more, e.g. Library Lab 5`);
+      return {u: p[0], v: p[1], w};
+    });
+  if (!edges.length) throw new Error('Enter at least one connection.');
+  return edges;
+}
+if (typeof module !== 'undefined') module.exports = {kruskal, parseEdges};
+</script>
+<script>
+const samples = [
+ 'Admin Library 4\nAdmin Lab 2\nLibrary Lab 1\nLibrary Cafe 5\nLab Cafe 8\nLab Hostel 10\nCafe Hostel 2',
+ 'A B 3\nB C 3\nC D 3\nD A 3\nA C 3',
+ 'Admin Library 4\nLibrary Lab 6\nHostel Gym 3'];
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+let edges = [], result = null, shown = 0;
+
+function draw() {
+  const n = result.nodes, pos = {};
+  n.forEach((x, i) => { const a = 2 * Math.PI * i / n.length - Math.PI / 2;
+    pos[x] = [200 + 150 * Math.cos(a), 200 + 150 * Math.sin(a)]; });
+  const done = result.steps.slice(0, shown);
+  let s = '';
+  for (const e of edges) {
+    const d = done.find(t => t.u === e.u && t.v === e.v && t.w === e.w);
+    const [x1, y1] = pos[e.u], [x2, y2] = pos[e.v];
+    const style = !d ? 'stroke="#b5c7c1" stroke-width="2"' : d.accepted
+      ? 'stroke="#0a7d5a" stroke-width="6"' : 'stroke="#c0392b" stroke-width="2" stroke-dasharray="6"';
+    s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${style}/><text x="${x1*.6+x2*.4}" y="${y1*.6+y2*.4}" font-size="14" stroke="#fff" stroke-width="4" paint-order="stroke">${e.w}</text>`;
+  }
+  for (const x of n) s += `<circle cx="${pos[x][0]}" cy="${pos[x][1]}" r="9" fill="#14302b"/><text x="${pos[x][0]}" y="${pos[x][1]-15}" text-anchor="middle" font-size="14">${esc(x)}</text>`;
+  $('map').innerHTML = s;
+  $('log').innerHTML = done.map((t, i) => `<tr><td>${i+1}</td><td>${esc(t.u)} – ${esc(t.v)}</td><td>${t.w}</td><td>${t.accepted ? 'Added' : 'Skipped (forms a cycle)'}</td></tr>`).join('');
+  const total = done.reduce((sum, t) => sum + (t.accepted ? t.w : 0), 0);
+  $('msg').textContent = shown < result.steps.length ? `Cost so far: ${total}`
+    : result.connected ? `All buildings connected. Minimum cost: ${total}`
+    : `Some buildings cannot be reached. Add more links. Cost of the separate networks: ${total}`;
+}
+function load() {
+  try { edges = parseEdges($('in').value); result = kruskal(edges); shown = 0; return true; }
+  catch (err) { result = null; $('msg').textContent = err.message; $('map').innerHTML = $('log').innerHTML = ''; return false; }
+}
+$('run').onclick = () => { if (load()) { shown = result.steps.length; draw(); } };
+$('step').onclick = () => { if (!result && !load()) return; if (shown < result.steps.length) shown++; draw(); };
+$('in').oninput = () => { result = null; };
+document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { $('in').value = samples[b.dataset.s]; load() && draw(); });
+document.querySelector('[data-s="0"]').click();
+</script>
+</html>
