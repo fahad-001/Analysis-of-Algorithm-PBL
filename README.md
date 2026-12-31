@@ -6,7 +6,7 @@ Built for the Analysis of Algorithms project-based learning (PBL) assignment.
 
 ![The app showing the main campus example: chosen links in green, skipped links in dashed red, total cost 10](screenshot-main.png)
 
-## Features
+## Features 
 
 - Shows the chosen links, the total cost and whether every building is connected
 - Runs all at once or one decision at a time
